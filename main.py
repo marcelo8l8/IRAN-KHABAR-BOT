@@ -40,14 +40,11 @@ def send_telegram(text):
 async def forward_message(bot_instance, message):
     text = (message.text or "").strip()
 
-    if not text:
-        return
-
-    if text.startswith("/"):
+    if not text or text.startswith("/"):
         return
 
     try:
-        send_telegram(text + "\n\nمنبع: روبیکا")
+        send_telegram(text)
 
         await message.reply(
             "✅ پیام با موفقیت به تلگرام ارسال شد."
