@@ -1,70 +1,52 @@
 import os
-import time
+import asyncio
 import requests
+
+from rubika_bot_api.api import Robot
+from rubika_bot_api import filters
 
 RUBIKA_TOKEN = os.getenv("RUBIKA_TOKEN")
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
-TELEGRAM_CHANNEL = "@irankhabar8l8"
+CHANNEL = "@irankhabar8l8"
 
-RUBIKA_API = "https://botapi.rubika.ir/v3"
+if not RUBIKA_TOKEN or not TELEGRAM_TOKEN:
+    raise RuntimeError("توکن‌ها تنظیم نشده‌اند!")
 
-offset_id = None
+bot = Robot(token=RUBIKA_TOKEN)
 
-def rubika_request(method, data=None):
-    url = f"{RUBIKA_API}/{RUBIKA_TOKEN}/{method}"
-    response = requests.post(url, json=data or {}, timeout=30)
-    response.raise_for_status()
-    return response.json()
-
-def send_to_telegram(text):
+def send_telegram(text):
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     response = requests.post(
         url,
         json={
-            "chat_id": TELEGRAM_CHANNEL,
+            "chat_id": CHANNEL,
             "text": text
         },
         timeout=30
     )
     response.raise_for_status()
+
     result = response.json()
-
     if not result.get("ok"):
-        raise Exception(result)
+        raise RuntimeError(str(result))
 
-def main():
-    global offset_id
+@bot.on_message(filters=filters.pv & filters.text)
+async def forward_message(bot_instance, message):
+    text = (message.text or "").strip()
 
-    if not RUBIKA_TOKEN or not TELEGRAM_TOKEN:
-        raise Exception("توکن‌ها تنظیم نشده‌اند!")
+    if not text or text.startswith("/"):
+        return
 
-    print("ربات انتقال پیام روشن شد!")
+    try:
+        send_telegram(text + "\n\nمنبع: روبیکا")
+        await message.reply("✅ پیام به تلگرام ارسال شد.")
+        print("پیام با موفقیت ارسال شد.")
 
-    while True:
-        try:
-            data = {"limit": 20}
-
-            if offset_id:
-                data["offset_id"] = offset_id
-
-            result = rubika_request("getUpdates", data)
-
-            for update in result.get("updates", []):
-                offset_id = update.get("update_id", offset_id)
-
-                message = update.get("new_message", {})
-                text = message.get("text", "")
-
-                if text and text != "/start":
-                    send_to_telegram(
-                        text + "\n\nمنبع: روبیکا"
-                    )
-                    print("پیام ارسال شد.")
-
-        except Exception as error:
-            print("خطا:", error)
-
-        time.sleep(5)
+    except Exception as error:
+        print("خطا:", error)
+        await message.reply("❌ ارسال پیام ناموفق بود.")
 
 if __name__ == "__main__":
-    main()
+    print("IRAN KHABAR BOT روشن شد!")
+    asyncio.run(bot.run())
+    
