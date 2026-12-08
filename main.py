@@ -43,21 +43,19 @@ async def forward_message(bot_instance, message):
     if not text or text.startswith("/"):
         return
 
+    # جایگزینی لینک کانال اصلی با لینک کانال خودت
+    text = text.replace("@PersiaLine", "@irankhabar8l8")
+
     try:
         send_telegram(text)
 
-        await message.reply(
-            "✅ پیام با موفقیت به تلگرام ارسال شد."
-        )
+        await message.reply("✅ پیام به تلگرام ارسال شد.")
 
-        print("پیام با موفقیت ارسال شد.")
+        print("پیام ارسال شد.")
 
     except Exception as error:
-        print("خطای ارسال:", error)
-
-        await message.reply(
-            "❌ ارسال پیام ناموفق بود."
-        )
+        print("خطا:", error)
+        await message.reply("❌ ارسال ناموفق بود.")
 
 
 if __name__ == "__main__":
