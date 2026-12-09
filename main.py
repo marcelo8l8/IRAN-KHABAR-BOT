@@ -1,64 +1,110 @@
 
 import os
-import asyncio
+import re
+import json
+import time
 import requests
-
+from html import unescape
 from rubika_bot_api.api import Robot
 
 RUBIKA_TOKEN = os.getenv("RUBIKA_TOKEN")
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
+RUBIKA_CHAT_ID = os.getenv("RUBIKA_CHAT_ID")
 
-TELEGRAM_CHANNEL = "@irankhabar8l8"
+CHANNELS = ["NE_WG", "khabarehir"]
+SEEN_FILE = "seen.json"
 
-if not RUBIKA_TOKEN or not TELEGRAM_TOKEN:
-    raise RuntimeError("توکن‌ها تنظیم نشده‌اند!")
+if not RUBIKA_TOKEN or not RUBIKA_CHAT_ID:
+    raise RuntimeError("تنظیمات روبیکا ناقص است!")
 
 bot = Robot(token=RUBIKA_TOKEN)
+session = requests.Session()
 
+def load_seen():
+    try:
+        with open(SEEN_FILE, "r") as f:
+            return json.load(f)
+    except Exception:
+        return {}
 
-def send_telegram(text):
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+def save_seen(data):
+    with open(SEEN_FILE, "w") as f:
+        json.dump(data, f)
 
-    response = requests.post(
-        url,
-        json={
-            "chat_id": TELEGRAM_CHANNEL,
-            "text": text
-        },
-        timeout=30
-    )
-
+def get_posts(channel):
+    url = f"https://t.me/s/{channel}"
+    response = session.get(url, timeout=30)
     response.raise_for_status()
 
-    result = response.json()
+    html = response.text
+    pattern = r'data-post="([^"]+)"'
+    ids = re.findall(pattern, html)
 
-    if not result.get("ok"):
-        raise RuntimeError(str(result))
+    posts = []
+    for post_id in dict.fromkeys(ids):
+        block = html.split(f'data-post="{post_id}"', 1)[-1]
+        block = block.split('js-widget_message', 1)[0]
 
+        match = re.search(
+            r'tgme_widget_message_text[^>]*>(.*?)</div>',
+            block,
+            re.S
+        )
 
-@bot.on_message()
-async def forward_message(bot_instance, message):
-    text = (message.text or "").strip()
+        if match:
+            text = re.sub(r'<br\s*/?>', '\n', match.group(1))
+            text = re.sub(r'<[^>]+>', '', text)
+            text = unescape(text).strip()
 
-    if not text or text.startswith("/"):
-        return
+            if text:
+                posts.append((post_id, text))
 
-    # جایگزینی لینک کانال اصلی با لینک کانال خودت
-    text = text.replace("@PersiaLine", "@irankhabar8l8")
+    return posts
 
-    try:
-        send_telegram(text)
+def send_to_rubika(text):
+    result = bot.send_message_sync(
+        chat_id=RUBIKA_CHAT_ID,
+        text=text[:4000]
+    )
+    print("ارسال:", result)
 
-        await message.reply("✅ پیام به تلگرام ارسال شد.")
+def main():
+    seen = load_seen()
 
-        print("پیام ارسال شد.")
+    for channel in CHANNELS:
+        try:
+            posts = get_posts(channel)
 
-    except Exception as error:
-        print("خطا:", error)
-        await message.reply("❌ ارسال ناموفق بود.")
+            if channel not in seen:
+                seen[channel] = [
+                    item[0] for item in posts
+                ]
+                continue
 
+            old_ids = set(seen[channel])
+
+            for post_id, text in reversed(posts):
+                if post_id in old_ids:
+                    continue
+
+                link = f"https://t.me/{post_id}"
+                message = (
+                    f"{text}\n\n"
+                    f"منبع: https://t.me/{post_id}"
+                )
+
+                send_to_rubika(message)
+                seen[channel].append(post_id)
+
+            seen[channel] = seen[channel][-200:]
+
+        except Exception as error:
+            print("خطا در", channel, error)
+
+    save_seen(seen)
 
 if __name__ == "__main__":
-    print("IRAN KHABAR BOT روشن شد!")
-    asyncio.run(bot.run())
-    
+    print("IRAN KHABAR FORWARDER STARTED")
+    while True:
+        main()
+        time.sleep(60)
+        
