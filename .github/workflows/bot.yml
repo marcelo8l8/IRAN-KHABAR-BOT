@@ -1,16 +1,19 @@
 
+
+    
 name: Iran Khabar Bot
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
   schedule:
     - cron: "*/5 * * * *"
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: iran-khabar-bot
+  cancel-in-progress: false
 
 jobs:
   run-bot:
@@ -18,11 +21,9 @@ jobs:
     timeout-minutes: 4
 
     steps:
-      - name: Get project
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
@@ -32,5 +33,13 @@ jobs:
       - name: Start bot
         env:
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
-        run: python -u main.py
-        
+          RUBIKA_CHAT_ID: ${{ secrets.RUBIKA_CHAT_ID }}
+        run: python main.py
+
+      - name: Save forwarding state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state.json
+          git diff --cached --quiet || (git commit -m "Update forwarding state" && git push)
+          
