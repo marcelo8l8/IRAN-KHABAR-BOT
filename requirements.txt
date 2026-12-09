@@ -1,5 +1,9 @@
+
 requests
 rubika-bot-api
 beautifulsoup4
 orjson
 aiodns
+Pillow
+arabic-reshaper
+python-bidi
