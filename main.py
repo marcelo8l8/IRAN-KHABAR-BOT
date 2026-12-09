@@ -1,6 +1,7 @@
 import os
 import json
 import time
+import asyncio
 import requests
 from bs4 import BeautifulSoup
 from rubika_bot_api.api import Robot
@@ -16,6 +17,7 @@ if not TOKEN or not DESTINATION:
 
 bot = Robot(token=TOKEN)
 
+
 def load_state():
     try:
         with open(STATE_FILE, "r", encoding="utf-8") as f:
@@ -23,9 +25,11 @@ def load_state():
     except:
         return {}
 
+
 def save_state(state):
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         json.dump(state, f)
+
 
 def get_posts(channel, before=None):
     url = f"https://t.me/s/{channel}"
@@ -47,32 +51,30 @@ def get_posts(channel, before=None):
         if not element:
             continue
 
-        post_id = element.get("data-post", "").split("/")[-1]
-
         try:
-            post_id = int(post_id)
+            post_id = int(element.get("data-post").split("/")[-1])
         except:
             continue
 
         text_element = item.select_one(".tgme_widget_message_text")
         if not text_element:
-            text_element = item.select_one(".tgme_widget_message_caption")
+            text_element = item.select_one(
+                ".tgme_widget_message_caption"
+            )
 
-        if not text_element:
-            continue
-
-        text = text_element.get_text("\n", strip=True)
-
-        if text:
-            posts.append({
-                "id": post_id,
-                "text": text,
-                "channel": channel
-            })
+        if text_element:
+            text = text_element.get_text("\n", strip=True)
+            if text:
+                posts.append({
+                    "id": post_id,
+                    "text": text,
+                    "channel": channel
+                })
 
     return posts
 
-def send_post(post):
+
+async def send_post(post):
     message = (
         post["text"]
         + "\n\nمنبع: https://t.me/"
@@ -81,7 +83,7 @@ def send_post(post):
         + str(post["id"])
     )
 
-    result = bot.send_message_sync(
+    result = await bot.send_message(
         chat_id=DESTINATION,
         text=message
     )
@@ -89,7 +91,8 @@ def send_post(post):
     print("ارسال شد:", post["channel"], post["id"])
     print(result)
 
-def main():
+
+async def main():
     state = load_state()
 
     for channel in CHANNELS:
@@ -127,18 +130,17 @@ def main():
         new_posts = [
             p for p in all_posts if p["id"] > last_id
         ]
-
         new_posts.sort(key=lambda p: p["id"])
 
         for post in new_posts:
-            send_post(post)
-            time.sleep(2)
+            await send_post(post)
+            await asyncio.sleep(2)
 
-        if new_posts:
-            state[channel] = max(p["id"] for p in new_posts)
+            state[channel] = post["id"]
             save_state(state)
 
     print("بررسی تمام شد")
 
+
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
