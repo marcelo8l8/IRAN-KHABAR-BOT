@@ -1,11 +1,10 @@
 
 import os
 import json
-import time
+import re
 import requests
+import subprocess
 from bs4 import BeautifulSoup
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
 
 TOKEN = os.getenv("RUBIKA_TOKEN")
 DESTINATION = os.getenv("RUBIKA_CHAT_ID")
@@ -17,23 +16,6 @@ STATE_FILE = "state.json"
 if not TOKEN or not DESTINATION:
     raise RuntimeError("تنظیمات روبیکا ناقص است")
 
-session = requests.Session()
-
-retry = Retry(
-    total=3,
-    connect=3,
-    read=3,
-    backoff_factor=2,
-    status_forcelist=[429, 500, 502, 503, 504],
-    allowed_methods=["GET", "POST"]
-)
-
-session.mount("https://", HTTPAdapter(max_retries=retry))
-
-session.headers.update({
-    "User-Agent": "Mozilla/5.0"
-})
-
 
 def load_state():
     try:
@@ -44,25 +26,19 @@ def load_state():
 
 
 def save_state(state):
-    temp_file = STATE_FILE + ".tmp"
-
-    with open(temp_file, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False, indent=2)
-
-    os.replace(temp_file, STATE_FILE)
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False)
 
 
 def get_posts(channel, before=None):
     url = f"https://t.me/s/{channel}"
+    params = {"before": before} if before else {}
 
-    params = {}
-    if before:
-        params["before"] = before
-
-    response = session.get(
+    response = requests.get(
         url,
         params=params,
-        timeout=30
+        timeout=25,
+        headers={"User-Agent": "Mozilla/5.0"}
     )
     response.raise_for_status()
 
@@ -71,14 +47,11 @@ def get_posts(channel, before=None):
 
     for item in soup.select(".tgme_widget_message_wrap"):
         element = item.select_one("[data-post]")
-
         if not element:
             continue
 
         try:
-            post_id = int(
-                element.get("data-post").split("/")[-1]
-            )
+            post_id = int(element.get("data-post").split("/")[-1])
         except (ValueError, AttributeError):
             continue
 
@@ -87,30 +60,44 @@ def get_posts(channel, before=None):
             or item.select_one(".tgme_widget_message_caption")
         )
 
-        if not text_element:
-            continue
+        if text_element:
+            text = text_element.get_text("\n", strip=True)
 
-        text = text_element.get_text("\n", strip=True)
-
-        if text:
-            posts.append({
-                "id": post_id,
-                "text": text,
-                "channel": channel
-            })
+            if text:
+                posts.append({
+                    "id": post_id,
+                    "text": text,
+                    "channel": channel
+                })
 
     return posts
 
 
-def send_post(post):
-    message = post["text"] + "\n\n" + MY_CHANNEL
-
-    url = (
-        f"https://botapi.rubika.ir/v3/"
-        f"{TOKEN}/sendMessage"
+def clean_text(text):
+    # حذف آیدی کانال‌های مبدأ
+    text = re.sub(
+        r"(?i)(?<!\w)@(khabarehir|NE_WG)\b",
+        "",
+        text
     )
 
-    response = session.post(
+    # مرتب‌سازی فاصله‌ها
+    text = re.sub(r"\n{3,}", "\n\n", text)
+
+    return text.strip()
+
+
+def send_post(post):
+    cleaned = clean_text(post["text"])
+
+    if not cleaned:
+        return
+
+    message = cleaned + "\n\n" + MY_CHANNEL
+
+    url = f"https://botapi.rubika.ir/v3/{TOKEN}/sendMessage"
+
+    response = requests.post(
         url,
         json={
             "chat_id": DESTINATION,
@@ -120,96 +107,97 @@ def send_post(post):
     )
 
     response.raise_for_status()
-
     result = response.json()
 
     if result.get("status") not in (None, "OK"):
         raise RuntimeError(f"خطای روبیکا: {result}")
 
-    print(
-        "ارسال موفق:",
-        post["channel"],
-        post["id"]
-    )
+    print("ارسال شد:", post["channel"], post["id"])
 
 
-def process_channel(channel, state):
-    print("\nبررسی کانال:", channel)
-
-    last_id = int(state.get(channel, 0))
-
-    posts = get_posts(channel)
-
-    if not posts:
-        print("پست متنی پیدا نشد")
+def save_github_state():
+    if os.getenv("GITHUB_ACTIONS") != "true":
         return
 
-    all_posts = list(posts)
-    oldest_id = min(p["id"] for p in posts)
+    try:
+        subprocess.run(
+            ["git", "config", "user.name", "github-actions[bot]"],
+            check=True
+        )
 
-    # دریافت پست های قدیمی تر در صورت وجود فاصله
-    for _ in range(10):
-        if last_id == 0 or oldest_id <= last_id:
-            break
+        subprocess.run(
+            ["git", "config", "user.email",
+             "41898282+github-actions[bot]@users.noreply.github.com"],
+            check=True
+        )
 
-        older = get_posts(channel, before=oldest_id)
+        subprocess.run(["git", "add", STATE_FILE], check=True)
 
-        if not older:
-            break
+        changed = subprocess.run(
+            ["git", "diff", "--cached", "--quiet"]
+        ).returncode
 
-        all_posts.extend(older)
-        oldest_id = min(p["id"] for p in older)
+        if changed != 0:
+            subprocess.run(
+                ["git", "commit", "-m", "Save bot state"],
+                check=True
+            )
+            subprocess.run(["git", "push"], check=True)
+            print("وضعیت ذخیره شد")
 
-        time.sleep(1)
-
-    newest_id = max(p["id"] for p in all_posts)
-
-    # اولین اجرا فقط شناسه آخرین پست را ثبت می کند
-    if last_id == 0:
-        state[channel] = newest_id
-        save_state(state)
-        print("شناسه اولیه ثبت شد:", newest_id)
-        return
-
-    new_posts = [
-        p for p in all_posts
-        if p["id"] > last_id
-    ]
-
-    new_posts.sort(key=lambda p: p["id"])
-
-    if not new_posts:
-        print("پیام جدیدی وجود ندارد")
-        return
-
-    for post in new_posts:
-        # فقط پس از ارسال موفق شناسه ذخیره می شود
-        send_post(post)
-
-        state[channel] = post["id"]
-        save_state(state)
-
-        time.sleep(1)
-
-    print("تعداد پیام های ارسال شده:", len(new_posts))
+    except Exception as error:
+        print("هشدار ذخیره وضعیت:", error)
 
 
 def main():
     state = load_state()
 
     for channel in CHANNELS:
-        try:
-            process_channel(channel, state)
+        print("بررسی کانال:", channel)
 
-        except Exception as error:
-            print(
-                "خطا در کانال",
-                channel,
-                ":",
-                repr(error)
-            )
+        last_id = int(state.get(channel, 0))
+        posts = get_posts(channel)
 
-    print("\nبررسی تمام شد")
+        if not posts:
+            print("پستی پیدا نشد")
+            continue
+
+        newest_id = max(p["id"] for p in posts)
+
+        if last_id == 0:
+            state[channel] = newest_id
+            save_state(state)
+            print("شناسه اولیه ثبت شد")
+            continue
+
+        all_posts = list(posts)
+        oldest_id = min(p["id"] for p in posts)
+
+        for _ in range(4):
+            if oldest_id <= last_id:
+                break
+
+            older = get_posts(channel, before=oldest_id)
+
+            if not older:
+                break
+
+            all_posts.extend(older)
+            oldest_id = min(p["id"] for p in older)
+
+        new_posts = [
+            p for p in all_posts if p["id"] > last_id
+        ]
+
+        new_posts.sort(key=lambda p: p["id"])
+
+        for post in new_posts:
+            send_post(post)
+            state[channel] = post["id"]
+            save_state(state)
+
+    save_github_state()
+    print("بررسی تمام شد")
 
 
 if __name__ == "__main__":
