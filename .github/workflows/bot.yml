@@ -32,5 +32,5 @@ jobs:
       - name: Start bot
         env:
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
-        run: python main.py
+        run: python -u main.py
         
