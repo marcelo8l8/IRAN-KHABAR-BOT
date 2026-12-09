@@ -2,8 +2,6 @@
 
 
     
-        
-                
 import os
 import json
 import re
@@ -100,8 +98,8 @@ def send_post(post):
     if not cleaned:
         return False
 
-    # ایموجی‌ها در بالای سمت چپ پیام
-    message = f"\u200e🔴 🚨\u200e\n{cleaned}\n\n☑️ ⟨ ‹ {MY_CHANNEL} › ⟩"
+    # ایموجی‌ها در ابتدای خط با جهت راست‌به‌چپ
+    message = f"\u200f🔴 🚨\n{cleaned}\n\n☑️ ⟨ ‹ {MY_CHANNEL} › ⟩"
 
     url = f"https://botapi.rubika.ir/v3/{TOKEN}/sendMessage"
 
@@ -184,3 +182,5 @@ def main():
 if __name__ == "__main__":
     main()
     
+        
+                
