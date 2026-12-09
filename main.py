@@ -2,6 +2,7 @@
 import os
 import json
 import re
+import time
 import requests
 from bs4 import BeautifulSoup
 
@@ -12,8 +13,15 @@ MY_CHANNEL = "@akhbariran8l8"
 CHANNELS = ["NE_WG", "khabarehir"]
 STATE_FILE = "state.json"
 
+CHECK_INTERVAL = 30
+
 if not TOKEN or not DESTINATION:
     raise RuntimeError("تنظیمات روبیکا ناقص است")
+
+session = requests.Session()
+session.headers.update({
+    "User-Agent": "Mozilla/5.0"
+})
 
 
 def load_state():
@@ -29,16 +37,10 @@ def save_state(state):
         json.dump(state, f, ensure_ascii=False)
 
 
-def get_posts(channel, before=None):
+def get_posts(channel):
     url = f"https://t.me/s/{channel}"
-    params = {"before": before} if before else {}
 
-    response = requests.get(
-        url,
-        params=params,
-        timeout=25,
-        headers={"User-Agent": "Mozilla/5.0"}
-    )
+    response = session.get(url, timeout=25)
     response.raise_for_status()
 
     soup = BeautifulSoup(response.text, "html.parser")
@@ -51,7 +53,9 @@ def get_posts(channel, before=None):
             continue
 
         try:
-            post_id = int(element.get("data-post").split("/")[-1])
+            post_id = int(
+                element.get("data-post").split("/")[-1]
+            )
         except (ValueError, AttributeError):
             continue
 
@@ -60,21 +64,22 @@ def get_posts(channel, before=None):
             or item.select_one(".tgme_widget_message_caption")
         )
 
-        if text_element:
-            text = text_element.get_text("\n", strip=True)
+        if not text_element:
+            continue
 
-            if text:
-                posts.append({
-                    "id": post_id,
-                    "text": text,
-                    "channel": channel
-                })
+        text = text_element.get_text("\n", strip=True)
+
+        if text:
+            posts.append({
+                "id": post_id,
+                "text": text,
+                "channel": channel
+            })
 
     return posts
 
 
 def clean_text(text):
-    # حذف آیدی کانال‌های مبدأ
     for channel in CHANNELS:
         text = re.sub(
             rf"(?i)(?<!\w)@{re.escape(channel)}(?!\w)",
@@ -82,7 +87,6 @@ def clean_text(text):
             text
         )
 
-    # مرتب‌سازی فاصله‌ها
     text = re.sub(r"[ \t]+\n", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
 
@@ -93,13 +97,16 @@ def send_post(post):
     cleaned = clean_text(post["text"])
 
     if not cleaned:
-        return
+        return False
 
     message = cleaned + "\n\n" + MY_CHANNEL
 
-    url = f"https://botapi.rubika.ir/v3/{TOKEN}/sendMessage"
+    url = (
+        f"https://botapi.rubika.ir/v3/"
+        f"{TOKEN}/sendMessage"
+    )
 
-    response = requests.post(
+    response = session.post(
         url,
         json={
             "chat_id": DESTINATION,
@@ -115,59 +122,57 @@ def send_post(post):
         raise RuntimeError(f"خطای روبیکا: {result}")
 
     print("ارسال شد:", post["channel"], post["id"])
+    return True
+
+
+def check_channels(state):
+    for channel in CHANNELS:
+        try:
+            print("بررسی:", channel)
+
+            posts = get_posts(channel)
+
+            if not posts:
+                continue
+
+            last_id = int(state.get(channel, 0))
+
+            if last_id == 0:
+                state[channel] = max(
+                    p["id"] for p in posts
+                )
+                save_state(state)
+                print("شناسه اولیه ثبت شد:", channel)
+                continue
+
+            new_posts = [
+                p for p in posts
+                if p["id"] > last_id
+            ]
+
+            new_posts.sort(key=lambda p: p["id"])
+
+            for post in new_posts:
+                if send_post(post):
+                    state[channel] = post["id"]
+                    save_state(state)
+
+        except Exception as error:
+            print("خطا در", channel, ":", error)
 
 
 def main():
     state = load_state()
 
-    for channel in CHANNELS:
-        print("بررسی کانال:", channel)
+    print("ربات رضا روشن شد!")
+    print("حلقه بررسی دائمی فعال شد.")
 
-        last_id = int(state.get(channel, 0))
-        posts = get_posts(channel)
-
-        if not posts:
-            print("پستی پیدا نشد")
-            continue
-
-        newest_id = max(p["id"] for p in posts)
-
-        if last_id == 0:
-            state[channel] = newest_id
-            save_state(state)
-            print("شناسه اولیه ثبت شد")
-            continue
-
-        all_posts = list(posts)
-        oldest_id = min(p["id"] for p in posts)
-
-        for _ in range(4):
-            if oldest_id <= last_id:
-                break
-
-            older = get_posts(channel, before=oldest_id)
-
-            if not older:
-                break
-
-            all_posts.extend(older)
-            oldest_id = min(p["id"] for p in older)
-
-        new_posts = [
-            p for p in all_posts
-            if p["id"] > last_id
-        ]
-
-        new_posts.sort(key=lambda p: p["id"])
-
-        for post in new_posts:
-            send_post(post)
-            state[channel] = post["id"]
-            save_state(state)
-
-    print("بررسی تمام شد")
+    while True:
+        check_channels(state)
+        print("بررسی تمام شد؛ ۳۰ ثانیه استراحت...")
+        time.sleep(CHECK_INTERVAL)
 
 
 if __name__ == "__main__":
     main()
-
+    
