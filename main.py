@@ -1,7 +1,5 @@
 
 
-
-    
 import os
 import json
 import re
@@ -92,14 +90,56 @@ def clean_text(text):
     return text.strip()
 
 
+def detect_category(text):
+    lower_text = text.lower()
+
+    if any(word in lower_text for word in [
+        "خبر فوری", "فوری", "لحظاتی پیش", "همین الان"
+    ]):
+        return "🚨 خبر فوری"
+
+    if any(word in lower_text for word in [
+        "موشک", "انفجار", "حمله", "جنگ", "تنگه هرمز"
+    ]):
+        return "🔴 خبر مهم"
+
+    if any(word in lower_text for word in [
+        "اقتصاد", "قیمت", "بازار", "دلار", "طلا"
+    ]):
+        return "💰 اخبار اقتصادی"
+
+    if any(word in lower_text for word in [
+        "فوتبال", "ورزش", "تیم", "مسابقه"
+    ]):
+        return "⚽ اخبار ورزشی"
+
+    if any(word in lower_text for word in [
+        "هواشناسی", "بارندگی", "دما", "آب و هوا"
+    ]):
+        return "🌤 اخبار هواشناسی"
+
+    return "📰 آخرین اخبار"
+
+
 def send_post(post):
     cleaned = clean_text(post["text"])
 
     if not cleaned:
         return False
 
-    # ایموجی‌ها در ابتدای خط با جهت راست‌به‌چپ
-    message = f"\u200f🔴 🚨\n{cleaned}\n\n☑️ ⟨ ‹ {MY_CHANNEL} › ⟩"
+    category = detect_category(cleaned)
+
+    # قالب اختصاصی کانال اخبار ایران
+    message = (
+        "🇮🇷 اخبار ایران\n"
+        "━━━━━━━━━━━━━━\n\n"
+        f"{category}\n\n"
+        f"{cleaned}\n\n"
+        "━━━━━━━━━━━━━━\n"
+        f"☑️ اخبار ایران\n"
+        f"{MY_CHANNEL}\n\n"
+        "📢 برای دریافت آخرین اخبار عضو کانال شوید."
+    )
 
     url = f"https://botapi.rubika.ir/v3/{TOKEN}/sendMessage"
 
@@ -160,7 +200,8 @@ def main():
     started = time.monotonic()
 
     print("ربات رضا روشن شد!")
-    print("حلقه خودکار فعال شد.")
+    print("قالب حرفه‌ای اخبار فعال شد.")
+    print("بررسی خودکار هر ۳۰ ثانیه فعال است.")
 
     while time.monotonic() - started < MAX_RUNTIME_SECONDS:
         check_channels(state)
@@ -181,6 +222,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
         
-                
