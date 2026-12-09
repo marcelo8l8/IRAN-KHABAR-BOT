@@ -20,3 +20,6 @@ async def debug(bot, message):
 
 if __name__ == "__main__":
     asyncio.run(bot.run())
+
+
+
