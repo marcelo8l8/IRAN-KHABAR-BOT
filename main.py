@@ -75,7 +75,7 @@ def get_posts(channel):
 
 
 def clean_text(text):
-    # حذف همه آیدی‌های دیگر و حفظ آیدی کانال خودت
+    # حذف آیدی کانال‌های منبع
     text = re.sub(
         r"(?i)(?<!\w)@[A-Za-z0-9_]+",
         lambda m: (
@@ -98,7 +98,9 @@ def send_post(post):
     if not cleaned:
         return False
 
-    message = cleaned + "\n\n" + MY_CHANNEL
+    # قالب جدید پیام‌های کانال
+    message = f"🔴 {cleaned}\n\n☑️ ⟨ ‹ {MY_CHANNEL} › ⟩"
+
     url = f"https://botapi.rubika.ir/v3/{TOKEN}/sendMessage"
 
     response = session.post(
@@ -179,4 +181,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-            
+    
