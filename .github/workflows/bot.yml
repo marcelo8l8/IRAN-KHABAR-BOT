@@ -2,16 +2,15 @@
 name: Iran Khabar Bot
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
   schedule:
     - cron: "*/5 * * * *"
 
 permissions:
-  contents: write
-
-concurrency:
-  group: iran-khabar-bot
-  cancel-in-progress: false
+  contents: read
 
 jobs:
   run-bot:
@@ -33,6 +32,5 @@ jobs:
       - name: Start bot
         env:
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
-          RUBIKA_CHAT_ID: ${{ secrets.RUBIKA_CHAT_ID }}
         run: python main.py
         
