@@ -98,8 +98,8 @@ def send_post(post):
     if not cleaned:
         return False
 
-    # قالب جدید پیام‌های کانال
-    message = f"🔴 {cleaned}\n\n☑️ ⟨ ‹ {MY_CHANNEL} › ⟩"
+    # 🔴 در انتهای خط خبر
+    message = f"{cleaned} 🔴\n\n☑️ ⟨ ‹ {MY_CHANNEL} › ⟩"
 
     url = f"https://botapi.rubika.ir/v3/{TOKEN}/sendMessage"
 
