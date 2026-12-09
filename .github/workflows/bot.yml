@@ -2,8 +2,6 @@
 name: Iran Khabar Bot
 
 on:
-  schedule:
-    - cron: "2-59/5 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -16,7 +14,7 @@ concurrency:
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350
 
     steps:
       - name: Get project
@@ -30,17 +28,9 @@ jobs:
       - name: Install libraries
         run: pip install -r requirements.txt
 
-      - name: Start bot
+      - name: Start permanent loop
         env:
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
           RUBIKA_CHAT_ID: ${{ secrets.RUBIKA_CHAT_ID }}
         run: python main.py
-
-      - name: Save state
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state.json
-          git commit -m "Update channel state" || echo "No changes"
-          git push
-          
+        
