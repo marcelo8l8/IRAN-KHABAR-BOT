@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 TOKEN = os.getenv("RUBIKA_TOKEN")
 DESTINATION = os.getenv("RUBIKA_CHAT_ID")
 
+MY_CHANNEL = "@akhbariran8l8"
 CHANNELS = ["NE_WG", "khabarehir"]
 STATE_FILE = "state.json"
 
@@ -72,13 +73,7 @@ def get_posts(channel, before=None):
 
 
 def send_post(post):
-    message = (
-        post["text"]
-        + "\n\nمنبع: https://t.me/"
-        + post["channel"]
-        + "/"
-        + str(post["id"])
-    )
+    message = post["text"] + "\n\n" + MY_CHANNEL
 
     url = f"https://botapi.rubika.ir/v3/{TOKEN}/sendMessage"
 
@@ -126,7 +121,7 @@ def save_github_state():
                 check=True
             )
             subprocess.run(["git", "push"], check=True)
-            print("وضعیت در گیت‌هاب ذخیره شد")
+            print("وضعیت ذخیره شد")
 
     except Exception as error:
         print("هشدار ذخیره وضعیت:", error)
@@ -185,4 +180,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
+            
