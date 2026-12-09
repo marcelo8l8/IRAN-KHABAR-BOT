@@ -1,4 +1,7 @@
 
+
+
+    
 import os
 import json
 import re
@@ -14,14 +17,13 @@ CHANNELS = ["NE_WG", "khabarehir"]
 STATE_FILE = "state.json"
 
 CHECK_INTERVAL = 30
+MAX_RUNTIME_SECONDS = 340 * 60
 
 if not TOKEN or not DESTINATION:
     raise RuntimeError("تنظیمات روبیکا ناقص است")
 
 session = requests.Session()
-session.headers.update({
-    "User-Agent": "Mozilla/5.0"
-})
+session.headers.update({"User-Agent": "Mozilla/5.0"})
 
 
 def load_state():
@@ -39,7 +41,6 @@ def save_state(state):
 
 def get_posts(channel):
     url = f"https://t.me/s/{channel}"
-
     response = session.get(url, timeout=25)
     response.raise_for_status()
 
@@ -48,14 +49,11 @@ def get_posts(channel):
 
     for item in soup.select(".tgme_widget_message_wrap"):
         element = item.select_one("[data-post]")
-
         if not element:
             continue
 
         try:
-            post_id = int(
-                element.get("data-post").split("/")[-1]
-            )
+            post_id = int(element.get("data-post").split("/")[-1])
         except (ValueError, AttributeError):
             continue
 
@@ -64,17 +62,14 @@ def get_posts(channel):
             or item.select_one(".tgme_widget_message_caption")
         )
 
-        if not text_element:
-            continue
-
-        text = text_element.get_text("\n", strip=True)
-
-        if text:
-            posts.append({
-                "id": post_id,
-                "text": text,
-                "channel": channel
-            })
+        if text_element:
+            text = text_element.get_text("\n", strip=True)
+            if text:
+                posts.append({
+                    "id": post_id,
+                    "text": text,
+                    "channel": channel
+                })
 
     return posts
 
@@ -89,35 +84,25 @@ def clean_text(text):
 
     text = re.sub(r"[ \t]+\n", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
-
     return text.strip()
 
 
 def send_post(post):
     cleaned = clean_text(post["text"])
-
     if not cleaned:
         return False
 
     message = cleaned + "\n\n" + MY_CHANNEL
-
-    url = (
-        f"https://botapi.rubika.ir/v3/"
-        f"{TOKEN}/sendMessage"
-    )
+    url = f"https://botapi.rubika.ir/v3/{TOKEN}/sendMessage"
 
     response = session.post(
         url,
-        json={
-            "chat_id": DESTINATION,
-            "text": message
-        },
+        json={"chat_id": DESTINATION, "text": message},
         timeout=30
     )
-
     response.raise_for_status()
-    result = response.json()
 
+    result = response.json()
     if result.get("status") not in (None, "OK"):
         raise RuntimeError(f"خطای روبیکا: {result}")
 
@@ -128,8 +113,7 @@ def send_post(post):
 def check_channels(state):
     for channel in CHANNELS:
         try:
-            print("بررسی:", channel)
-
+            print("بررسی کانال:", channel)
             posts = get_posts(channel)
 
             if not posts:
@@ -138,18 +122,14 @@ def check_channels(state):
             last_id = int(state.get(channel, 0))
 
             if last_id == 0:
-                state[channel] = max(
-                    p["id"] for p in posts
-                )
+                state[channel] = max(p["id"] for p in posts)
                 save_state(state)
                 print("شناسه اولیه ثبت شد:", channel)
                 continue
 
             new_posts = [
-                p for p in posts
-                if p["id"] > last_id
+                p for p in posts if p["id"] > last_id
             ]
-
             new_posts.sort(key=lambda p: p["id"])
 
             for post in new_posts:
@@ -163,14 +143,26 @@ def check_channels(state):
 
 def main():
     state = load_state()
+    started = time.monotonic()
 
     print("ربات رضا روشن شد!")
-    print("حلقه بررسی دائمی فعال شد.")
+    print("حلقه خودکار فعال شد.")
 
-    while True:
+    while time.monotonic() - started < MAX_RUNTIME_SECONDS:
         check_channels(state)
+
+        remaining = MAX_RUNTIME_SECONDS - (
+            time.monotonic() - started
+        )
+
+        if remaining <= 0:
+            break
+
         print("بررسی تمام شد؛ ۳۰ ثانیه استراحت...")
-        time.sleep(CHECK_INTERVAL)
+        time.sleep(min(CHECK_INTERVAL, remaining))
+
+    save_state(state)
+    print("زمان این اجرا تمام شد؛ آماده شروع اجرای بعدی.")
 
 
 if __name__ == "__main__":
