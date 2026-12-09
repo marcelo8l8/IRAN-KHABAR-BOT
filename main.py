@@ -3,7 +3,6 @@ import os
 import json
 import re
 import requests
-import subprocess
 from bs4 import BeautifulSoup
 
 TOKEN = os.getenv("RUBIKA_TOKEN")
@@ -47,6 +46,7 @@ def get_posts(channel, before=None):
 
     for item in soup.select(".tgme_widget_message_wrap"):
         element = item.select_one("[data-post]")
+
         if not element:
             continue
 
@@ -75,13 +75,15 @@ def get_posts(channel, before=None):
 
 def clean_text(text):
     # حذف آیدی کانال‌های مبدأ
-    text = re.sub(
-        r"(?i)(?<!\w)@(khabarehir|NE_WG)\b",
-        "",
-        text
-    )
+    for channel in CHANNELS:
+        text = re.sub(
+            rf"(?i)(?<!\w)@{re.escape(channel)}(?!\w)",
+            "",
+            text
+        )
 
     # مرتب‌سازی فاصله‌ها
+    text = re.sub(r"[ \t]+\n", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
 
     return text.strip()
@@ -113,40 +115,6 @@ def send_post(post):
         raise RuntimeError(f"خطای روبیکا: {result}")
 
     print("ارسال شد:", post["channel"], post["id"])
-
-
-def save_github_state():
-    if os.getenv("GITHUB_ACTIONS") != "true":
-        return
-
-    try:
-        subprocess.run(
-            ["git", "config", "user.name", "github-actions[bot]"],
-            check=True
-        )
-
-        subprocess.run(
-            ["git", "config", "user.email",
-             "41898282+github-actions[bot]@users.noreply.github.com"],
-            check=True
-        )
-
-        subprocess.run(["git", "add", STATE_FILE], check=True)
-
-        changed = subprocess.run(
-            ["git", "diff", "--cached", "--quiet"]
-        ).returncode
-
-        if changed != 0:
-            subprocess.run(
-                ["git", "commit", "-m", "Save bot state"],
-                check=True
-            )
-            subprocess.run(["git", "push"], check=True)
-            print("وضعیت ذخیره شد")
-
-    except Exception as error:
-        print("هشدار ذخیره وضعیت:", error)
 
 
 def main():
@@ -186,7 +154,8 @@ def main():
             oldest_id = min(p["id"] for p in older)
 
         new_posts = [
-            p for p in all_posts if p["id"] > last_id
+            p for p in all_posts
+            if p["id"] > last_id
         ]
 
         new_posts.sort(key=lambda p: p["id"])
@@ -196,7 +165,6 @@ def main():
             state[channel] = post["id"]
             save_state(state)
 
-    save_github_state()
     print("بررسی تمام شد")
 
 
