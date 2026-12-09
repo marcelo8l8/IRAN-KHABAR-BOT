@@ -1,10 +1,9 @@
+
 import os
 import json
-import time
-import asyncio
 import requests
+import subprocess
 from bs4 import BeautifulSoup
-from rubika_bot_api.api import Robot
 
 TOKEN = os.getenv("RUBIKA_TOKEN")
 DESTINATION = os.getenv("RUBIKA_CHAT_ID")
@@ -15,20 +14,18 @@ STATE_FILE = "state.json"
 if not TOKEN or not DESTINATION:
     raise RuntimeError("تنظیمات روبیکا ناقص است")
 
-bot = Robot(token=TOKEN)
-
 
 def load_state():
     try:
         with open(STATE_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
-    except:
+    except (FileNotFoundError, json.JSONDecodeError):
         return {}
 
 
 def save_state(state):
     with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(state, f)
+        json.dump(state, f, ensure_ascii=False)
 
 
 def get_posts(channel, before=None):
@@ -53,17 +50,17 @@ def get_posts(channel, before=None):
 
         try:
             post_id = int(element.get("data-post").split("/")[-1])
-        except:
+        except (ValueError, AttributeError):
             continue
 
-        text_element = item.select_one(".tgme_widget_message_text")
-        if not text_element:
-            text_element = item.select_one(
-                ".tgme_widget_message_caption"
-            )
+        text_element = (
+            item.select_one(".tgme_widget_message_text")
+            or item.select_one(".tgme_widget_message_caption")
+        )
 
         if text_element:
             text = text_element.get_text("\n", strip=True)
+
             if text:
                 posts.append({
                     "id": post_id,
@@ -74,7 +71,7 @@ def get_posts(channel, before=None):
     return posts
 
 
-async def send_post(post):
+def send_post(post):
     message = (
         post["text"]
         + "\n\nمنبع: https://t.me/"
@@ -83,16 +80,59 @@ async def send_post(post):
         + str(post["id"])
     )
 
-    result = await bot.send_message(
-        chat_id=DESTINATION,
-        text=message
+    url = f"https://botapi.rubika.ir/v3/{TOKEN}/sendMessage"
+
+    response = requests.post(
+        url,
+        json={
+            "chat_id": DESTINATION,
+            "text": message
+        },
+        timeout=30
     )
 
+    response.raise_for_status()
+    result = response.json()
+
+    if result.get("status") not in (None, "OK"):
+        raise RuntimeError(f"خطای روبیکا: {result}")
+
     print("ارسال شد:", post["channel"], post["id"])
-    print(result)
 
 
-async def main():
+def save_github_state():
+    if os.getenv("GITHUB_ACTIONS") != "true":
+        return
+
+    try:
+        subprocess.run(
+            ["git", "config", "user.name", "github-actions[bot]"],
+            check=True
+        )
+        subprocess.run(
+            ["git", "config", "user.email",
+             "41898282+github-actions[bot]@users.noreply.github.com"],
+            check=True
+        )
+        subprocess.run(["git", "add", STATE_FILE], check=True)
+
+        changed = subprocess.run(
+            ["git", "diff", "--cached", "--quiet"]
+        ).returncode
+
+        if changed != 0:
+            subprocess.run(
+                ["git", "commit", "-m", "Save bot state"],
+                check=True
+            )
+            subprocess.run(["git", "push"], check=True)
+            print("وضعیت در گیت‌هاب ذخیره شد")
+
+    except Exception as error:
+        print("هشدار ذخیره وضعیت:", error)
+
+
+def main():
     state = load_state()
 
     for channel in CHANNELS:
@@ -102,7 +142,7 @@ async def main():
         posts = get_posts(channel)
 
         if not posts:
-            print("خبری پیدا نشد")
+            print("پستی پیدا نشد")
             continue
 
         newest_id = max(p["id"] for p in posts)
@@ -121,6 +161,7 @@ async def main():
                 break
 
             older = get_posts(channel, before=oldest_id)
+
             if not older:
                 break
 
@@ -130,17 +171,18 @@ async def main():
         new_posts = [
             p for p in all_posts if p["id"] > last_id
         ]
+
         new_posts.sort(key=lambda p: p["id"])
 
         for post in new_posts:
-            await send_post(post)
-            await asyncio.sleep(2)
-
+            send_post(post)
             state[channel] = post["id"]
             save_state(state)
 
+    save_github_state()
     print("بررسی تمام شد")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
+    
