@@ -1,25 +1,27 @@
 
 import os
-import asyncio
-from rubika_bot_api.api import Robot
+import requests
+import json
 
-token = os.getenv("RUBIKA_TOKEN")
+TOKEN = os.getenv("RUBIKA_TOKEN")
 
-if not token:
-    raise RuntimeError("RUBIKA_TOKEN پیدا نشد")
+if not TOKEN:
+    raise RuntimeError("RUBIKA_TOKEN تنظیم نشده!")
 
-bot = Robot(token=token)
+url = f"https://botapi.rubika.ir/v3/{TOKEN}/getUpdates"
 
-print("BOT STARTED - WAITING FOR MESSAGES", flush=True)
+try:
+    response = requests.post(
+        url,
+        json={"limit": 100},
+        timeout=30
+    )
 
-@bot.on_message()
-async def receive_message(bot_instance, message):
-    print("NEW MESSAGE RECEIVED!", flush=True)
-    print("CHAT ID:", getattr(message, "chat_id", None), flush=True)
-    print("SENDER:", getattr(message, "sender_id", None), flush=True)
-    print("TEXT:", getattr(message, "text", None), flush=True)
-    print("MESSAGE DATA:", getattr(message, "__dict__", {}), flush=True)
+    print("HTTP:", response.status_code, flush=True)
 
-if __name__ == "__main__":
-    asyncio.run(bot.run())
+    data = response.json()
+    print(json.dumps(data, ensure_ascii=False, indent=2), flush=True)
+
+except Exception as e:
+    print("ERROR:", str(e), flush=True)
     
