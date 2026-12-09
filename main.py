@@ -75,20 +75,26 @@ def get_posts(channel):
 
 
 def clean_text(text):
-    for channel in CHANNELS:
-        text = re.sub(
-            rf"(?i)(?<!\w)@{re.escape(channel)}(?!\w)",
-            "",
-            text
-        )
+    # حذف همه آیدی‌های دیگر و حفظ آیدی کانال خودت
+    text = re.sub(
+        r"(?i)(?<!\w)@[A-Za-z0-9_]+",
+        lambda m: (
+            m.group(0)
+            if m.group(0).lower() == MY_CHANNEL.lower()
+            else ""
+        ),
+        text
+    )
 
     text = re.sub(r"[ \t]+\n", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
+
     return text.strip()
 
 
 def send_post(post):
     cleaned = clean_text(post["text"])
+
     if not cleaned:
         return False
 
@@ -97,12 +103,16 @@ def send_post(post):
 
     response = session.post(
         url,
-        json={"chat_id": DESTINATION, "text": message},
+        json={
+            "chat_id": DESTINATION,
+            "text": message
+        },
         timeout=30
     )
-    response.raise_for_status()
 
+    response.raise_for_status()
     result = response.json()
+
     if result.get("status") not in (None, "OK"):
         raise RuntimeError(f"خطای روبیکا: {result}")
 
@@ -128,8 +138,10 @@ def check_channels(state):
                 continue
 
             new_posts = [
-                p for p in posts if p["id"] > last_id
+                p for p in posts
+                if p["id"] > last_id
             ]
+
             new_posts.sort(key=lambda p: p["id"])
 
             for post in new_posts:
@@ -162,9 +174,9 @@ def main():
         time.sleep(min(CHECK_INTERVAL, remaining))
 
     save_state(state)
-    print("زمان این اجرا تمام شد؛ آماده شروع اجرای بعدی.")
+    print("زمان این اجرا تمام شد.")
 
 
 if __name__ == "__main__":
     main()
-    
+            
