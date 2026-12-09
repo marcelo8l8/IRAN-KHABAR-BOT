@@ -1,4 +1,3 @@
-
 requests
 rubika-bot-api
 beautifulsoup4
