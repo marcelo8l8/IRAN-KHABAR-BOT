@@ -1,15 +1,22 @@
-name: IRAN KHABAR BOT
+
+name: Iran Khabar Bot
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
+  schedule:
+    - cron: "*/5 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iran-khabar-bot
+  cancel-in-progress: false
 
 jobs:
   run-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 4
 
     steps:
       - name: Get project
@@ -18,7 +25,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Install libraries
         run: pip install -r requirements.txt
@@ -26,5 +33,6 @@ jobs:
       - name: Start bot
         env:
           RUBIKA_TOKEN: ${{ secrets.RUBIKA_TOKEN }}
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-        run: python -u main.py
+          RUBIKA_CHAT_ID: ${{ secrets.RUBIKA_CHAT_ID }}
+        run: python main.py
+        
