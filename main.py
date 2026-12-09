@@ -1,4 +1,3 @@
-
 import os
 import json
 import time
@@ -7,28 +6,36 @@ from bs4 import BeautifulSoup
 from rubika_bot_api.api import Robot
 
 TOKEN = os.getenv("RUBIKA_TOKEN")
-DEST = os.getenv("RUBIKA_CHAT_ID")
+DESTINATION = os.getenv("RUBIKA_CHAT_ID")
 
 CHANNELS = ["NE_WG", "khabarehir"]
 STATE_FILE = "state.json"
 
-if not TOKEN or not DEST:
+if not TOKEN or not DESTINATION:
     raise RuntimeError("تنظیمات روبیکا ناقص است")
 
 bot = Robot(token=TOKEN)
 
-try:
-    with open(STATE_FILE, "r", encoding="utf-8") as f:
-        state = json.load(f)
-except:
-    state = {}
+def load_state():
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except:
+        return {}
 
-def get_posts(channel):
+def save_state(state):
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f)
+
+def get_posts(channel, before=None):
     url = f"https://t.me/s/{channel}"
+    params = {"before": before} if before else {}
+
     response = requests.get(
         url,
-        headers={"User-Agent": "Mozilla/5.0"},
-        timeout=25
+        params=params,
+        timeout=25,
+        headers={"User-Agent": "Mozilla/5.0"}
     )
     response.raise_for_status()
 
@@ -36,58 +43,102 @@ def get_posts(channel):
     posts = []
 
     for item in soup.select(".tgme_widget_message_wrap"):
-        msg = item.select_one(".tgme_widget_message")
-        if not msg:
+        element = item.select_one("[data-post]")
+        if not element:
             continue
 
-        post_id = msg.get("data-post", "").split("/")[-1]
-        if not post_id.isdigit():
+        post_id = element.get("data-post", "").split("/")[-1]
+
+        try:
+            post_id = int(post_id)
+        except:
             continue
 
-        text_el = item.select_one(".tgme_widget_message_text")
-        text = text_el.get_text("\n", strip=True) if text_el else ""
+        text_element = item.select_one(".tgme_widget_message_text")
+        if not text_element:
+            text_element = item.select_one(".tgme_widget_message_caption")
 
-        posts.append((int(post_id), text))
+        if not text_element:
+            continue
 
-    return sorted(posts)
+        text = text_element.get_text("\n", strip=True)
 
-for channel in CHANNELS:
-    try:
+        if text:
+            posts.append({
+                "id": post_id,
+                "text": text,
+                "channel": channel
+            })
+
+    return posts
+
+def send_post(post):
+    message = (
+        post["text"]
+        + "\n\nمنبع: https://t.me/"
+        + post["channel"]
+        + "/"
+        + str(post["id"])
+    )
+
+    result = bot.send_message_sync(
+        chat_id=DESTINATION,
+        text=message
+    )
+
+    print("ارسال شد:", post["channel"], post["id"])
+    print(result)
+
+def main():
+    state = load_state()
+
+    for channel in CHANNELS:
+        print("بررسی کانال:", channel)
+
+        last_id = int(state.get(channel, 0))
         posts = get_posts(channel)
 
         if not posts:
+            print("خبری پیدا نشد")
             continue
 
-        last_id = int(state.get(channel, 0))
+        newest_id = max(p["id"] for p in posts)
 
-        # بار اول فقط آخرین شناسه ذخیره می‌شود
         if last_id == 0:
-            state[channel] = posts[-1][0]
-            print(f"{channel}: آماده دریافت پست‌های جدید")
+            state[channel] = newest_id
+            save_state(state)
+            print("شناسه اولیه ثبت شد")
             continue
 
-        for post_id, text in posts:
-            if post_id <= last_id:
-                continue
+        all_posts = list(posts)
+        oldest_id = min(p["id"] for p in posts)
 
-            if text:
-                message = (
-                    f"{text}\n\n"
-                    f"منبع: https://t.me/{channel}/{post_id}"
-                )
-                result = bot.send_message_sync(
-                    chat_id=DEST,
-                    text=message
-                )
-                print(f"ارسال {channel}/{post_id}: {result}")
-                time.sleep(1)
+        for _ in range(4):
+            if oldest_id <= last_id:
+                break
 
-            state[channel] = post_id
+            older = get_posts(channel, before=oldest_id)
+            if not older:
+                break
 
-    except Exception as e:
-        print(f"خطا در {channel}: {e}")
+            all_posts.extend(older)
+            oldest_id = min(p["id"] for p in older)
 
-with open(STATE_FILE, "w", encoding="utf-8") as f:
-    json.dump(state, f, ensure_ascii=False, indent=2)
+        new_posts = [
+            p for p in all_posts if p["id"] > last_id
+        ]
 
-print("بررسی کانال‌ها تمام شد.")
+        new_posts.sort(key=lambda p: p["id"])
+
+        for post in new_posts:
+            send_post(post)
+            time.sleep(2)
+
+        if new_posts:
+            state[channel] = max(p["id"] for p in new_posts)
+            save_state(state)
+
+    print("بررسی تمام شد")
+
+if __name__ == "__main__":
+    main()
