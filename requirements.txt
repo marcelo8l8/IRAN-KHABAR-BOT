@@ -1,6 +1,3 @@
-
 requests
 rubika-bot-api
-orjson
-aiodns
 beautifulsoup4
